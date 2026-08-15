@@ -35,8 +35,16 @@ fun getUncommittedSuffix(): String {
     val shortRef = "git rev-parse --short HEAD".execute()
 
     if (ciBuild) {
-        val headRefVal = providers.environmentVariable("GITHUB_HEAD_REF").orElse("HEAD").get()
-        return "$headRefVal-$shortRef"
+        // GITHUB_HEAD_REF is "" on push (still set, so orElse("HEAD") never applies).
+        val headRef = providers.environmentVariable("GITHUB_HEAD_REF").orElse("").get()
+        val refName = providers.environmentVariable("GITHUB_REF_NAME").orElse("").get()
+        val branch = headRef.ifBlank { refName }.ifBlank { "HEAD" }
+            .split("/").last()
+        return if (branch == "master" || branch == "HEAD") {
+            shortRef
+        } else {
+            "$branch-$shortRef"
+        }
     }
 
     var returnedVal = ""
