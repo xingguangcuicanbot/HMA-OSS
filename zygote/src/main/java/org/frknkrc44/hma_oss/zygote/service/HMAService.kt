@@ -150,6 +150,10 @@ class HMAService(val pms: IPackageManager, val pmn: Any?, private var managerWor
         caller, amount, FilterHolder.FilterType.ACTIVITY_LAUNCH
     )
 
+    fun increaseInstallerFilterCount(callingUid: Int?, amount: Int = 1) = increaseFilterCount(
+        callingUid, amount, FilterHolder.FilterType.INSTALLER
+    )
+
     fun increaseInstallerFilterCount(caller: String?, amount: Int = 1) = increaseFilterCount(
         caller, amount, FilterHolder.FilterType.INSTALLER
     )
