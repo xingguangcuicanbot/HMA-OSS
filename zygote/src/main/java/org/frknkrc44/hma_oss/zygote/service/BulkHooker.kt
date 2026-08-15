@@ -326,13 +326,15 @@ class BulkHooker private constructor() {
             while (
                 methods.isEmpty() &&
                 curClazz != null &&
-                curClazz.javaClass.simpleName != "Object"
+                curClazz != Any::class.java
             ) {
                 methods = findMethods(curClazz)
                 curClazz = curClazz.superclass
             }
 
-            return methods.firstOrNull()
+            if (methods.isNotEmpty()) {
+                return methods.first()
+            }
         }
 
         logI(ZygoteEntry.TAG) { "Invalid hook detected: $clazzNames -> $methodNames($argumentCount)" }

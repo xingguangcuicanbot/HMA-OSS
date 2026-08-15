@@ -18,7 +18,9 @@ import icu.nullptr.hidemyapplist.service.ServiceClient
 import icu.nullptr.hidemyapplist.ui.util.setupToolbar
 import icu.nullptr.hidemyapplist.ui.util.showToast
 import icu.nullptr.hidemyapplist.util.PackageHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.frknkrc44.hma_oss.R
 import org.frknkrc44.hma_oss.databinding.FragmentLogsBinding
 import org.frknkrc44.hma_oss.ui.adapter.StatAdapter
@@ -30,13 +32,12 @@ class StatsFragment(
 
     private val binding by viewBinding(FragmentLogsBinding::bind)
     private val adapter by lazy { StatAdapter {
-        lifecycleScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             PackageHelper.isRefreshing
-                .flowWithLifecycle(lifecycle)
+                .flowWithLifecycle(viewLifecycleOwner.lifecycle)
                 .collect { isRefreshing ->
                     if (!isRefreshing && it.wasRefreshing) {
                         it.wasRefreshing = false
-
                         updateLogs()
                     }
                 }
@@ -47,14 +48,17 @@ class StatsFragment(
     private fun updateLogs() {
         loadingIndicator.isVisible = PackageHelper.refreshing
 
-        lifecycleScope.launch {
-            statCache = runCatching { ServiceClient.detailedFilterStats }.getOrNull()
-            if (statCache == null) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            val parsed = withContext(Dispatchers.IO) {
+                val raw = runCatching { ServiceClient.detailedFilterStats }.getOrNull()
+                raw to raw?.let { FilterHolder.parse(it) }
+            }
+            statCache = parsed.first
+            val stats = parsed.second
+            if (stats == null) {
                 binding.serviceOff.visibility = View.VISIBLE
             } else {
                 binding.serviceOff.visibility = View.GONE
-
-                val stats = FilterHolder.parse(statCache!!)
 
                 fun getTotalCount(key: String) = stats.filterCounts[key]!!.totalCount
 

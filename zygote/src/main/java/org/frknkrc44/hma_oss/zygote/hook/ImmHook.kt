@@ -261,7 +261,7 @@ class ImmHook : IFrameworkHook {
         val callingUserId = getUserFromCallingUid(callingUid)
 
         val calculatedList = inList.filter { imInfo ->
-            service?.shouldHide(caller, imInfo.packageName, callingUserId) ?: false
+            service?.shouldHide(caller, imInfo.packageName, callingUserId) != true
         }
 
         logV(TAG) { "@getInputMethodList*calculator: $callingUid - Calculated: ${calculatedList.map { it.component }}" }

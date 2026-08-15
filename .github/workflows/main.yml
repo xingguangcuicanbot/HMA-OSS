@@ -2,7 +2,7 @@ name: Main
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, future ]
     paths-ignore:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/workflows/issue.yml'
@@ -40,6 +40,15 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      - name: Prepare env
+        if: github.ref != 'refs/heads/master'
+        run: |
+          touch local.properties
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkey -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       - name: Write key
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
@@ -107,6 +116,7 @@ jobs:
           path: ${{ steps.buildModule.outputs.debugFile }}
 
       - name: Upload to GitHub release
+        if: github.ref == 'refs/heads/master' && github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}

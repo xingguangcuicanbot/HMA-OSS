@@ -22,9 +22,7 @@ import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getObjectField
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getStaticIntField
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.setArgument
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.thisObject
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACTIVITY_STACK_SUPERVISOR_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACTIVITY_STARTER_CLASS
-import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.ACTIVITY_TASK_SUPERVISOR_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.COMPUTER_ENGINE_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.PACKAGE_MANAGER_SERVICE_CLASS
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.PMS_COMPUTER_ENGINE_CLASS
@@ -45,19 +43,6 @@ class ActivityHook : IFrameworkHook {
         logI(TAG) { "Load hook" }
 
         BulkHooker.instance.apply {
-            hookBefore(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    ACTIVITY_TASK_SUPERVISOR_CLASS
-                } else {
-                    ACTIVITY_STACK_SUPERVISOR_CLASS
-                },
-                "checkStartAnyActivityPermission",
-            ) { methodName, frame, _ ->
-                logV(TAG) { "$methodName: ${frame.args.contentToString()}" }
-
-                // just an empty hook that does nothing
-            }
-
             val aPRFClazz = when(Build.VERSION.SDK_INT) {
                 Build.VERSION_CODES.Q, Build.VERSION_CODES.R -> PACKAGE_MANAGER_SERVICE_CLASS
                 Build.VERSION_CODES.S, Build.VERSION_CODES.S_V2 -> PMS_COMPUTER_ENGINE_CLASS

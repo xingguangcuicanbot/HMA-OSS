@@ -27,11 +27,9 @@ class AppPresets private constructor() {
     }
 
     fun readManifest(packageName: String, zipFile: ZipFile): String {
-        // Run gc immediately if runs out of free memory
         if (Runtime.getRuntime().freeMemory() < 2048000) {
             manifestDataCache.clear()
-            System.gc()
-            loggerFunction?.invoke(Log.VERBOSE) { "@readManifest tried to clear the memory" }
+            loggerFunction?.invoke(Log.VERBOSE) { "@readManifest cleared manifest cache" }
         }
 
         var cache = manifestDataCache[packageName]

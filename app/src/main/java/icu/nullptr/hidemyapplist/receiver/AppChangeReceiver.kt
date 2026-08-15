@@ -4,6 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import icu.nullptr.hidemyapplist.service.ServiceClient
 import icu.nullptr.hidemyapplist.util.PackageHelper
@@ -12,6 +15,7 @@ class AppChangeReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "AppChangeReceiver"
+        private const val DEBOUNCE_MS = 400L
 
         private val actions = setOf(
             Intent.ACTION_PACKAGE_ADDED,
@@ -24,15 +28,22 @@ class AppChangeReceiver : BroadcastReceiver() {
                 actions.forEach(::addAction)
                 addDataScheme("package")
             }
-            context.registerReceiver(AppChangeReceiver(), filter)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(AppChangeReceiver(), filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(AppChangeReceiver(), filter)
+            }
         }
     }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val refreshRunnable = Runnable { PackageHelper.invalidateCache() }
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action in actions) {
             ServiceClient.log(Log.INFO, TAG, "Received intent: $intent")
-            PackageHelper.invalidateCache()
-            // ServiceClient.handlePackageEvent(intent.action, intent.data?.encodedSchemeSpecificPart)
+            handler.removeCallbacks(refreshRunnable)
+            handler.postDelayed(refreshRunnable, DEBOUNCE_MS)
         }
     }
 }

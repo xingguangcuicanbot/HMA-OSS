@@ -216,6 +216,16 @@ data class JsonConfig(
     ) {
         override fun toString() = encoder.encodeToString(this)
 
+        fun deepCopy() = copy(
+            restrictedZygotePermissions = restrictedZygotePermissions.toList(),
+            applyTemplates = applyTemplates.toMutableSet(),
+            applyPresets = applyPresets.toMutableSet(),
+            applySettingTemplates = applySettingTemplates.toMutableSet(),
+            applySettingsPresets = applySettingsPresets.toMutableSet(),
+            extraAppList = extraAppList.toMutableSet(),
+            extraOppositeAppList = extraOppositeAppList.toMutableSet(),
+        )
+
         companion object {
             fun parse(json: String) = encoder.decodeFromString<AppConfig>(json)
         }
@@ -240,4 +250,17 @@ data class JsonConfig(
     }
 
     override fun toString() = encoder.encodeToString(this)
+
+    fun deepCopy() = copy(
+        ignoredPackagesForPresets = ignoredPackagesForPresets.toMutableSet(),
+        templates = templates.mapValues { (_, template) ->
+            template.copy(appList = template.appList.toSet())
+        }.toMutableMap(),
+        settingsTemplates = settingsTemplates.mapValues { (_, template) ->
+            template.copy(settingsList = template.settingsList.toSet())
+        }.toMutableMap(),
+        disabledHooks = disabledHooks.toMutableList(),
+        scope = scope.mapValues { (_, appConfig) -> appConfig.deepCopy() }.toMutableMap(),
+        defaultConfig = defaultConfig?.deepCopy(),
+    )
 }

@@ -40,7 +40,6 @@ import kotlinx.coroutines.withContext
 import org.frknkrc44.hma_oss.BuildConfig
 import org.frknkrc44.hma_oss.R
 import org.frknkrc44.hma_oss.databinding.FragmentHomeBinding
-import kotlin.concurrent.thread
 
 /**
  * A simple [Fragment] subclass.
@@ -62,14 +61,19 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             // isTitleCentered = true
         }
 
+        bindHomeItems()
         setEdge2EdgeFlags(binding.root)
     }
 
     override fun onStart() {
         super.onStart()
-
         waitForService()
+        lifecycleScope.launch {
+            loadDialogs()
+        }
+    }
 
+    private fun bindHomeItems() {
         with(binding.howToUse.root.parent as ViewGroup) {
             val childCount = childCount
 
@@ -248,9 +252,6 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             }
         }
 
-        lifecycleScope.launch {
-            loadDialogs()
-        }
     }
 
     fun waitForService() {
@@ -261,18 +262,17 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             return
         }
 
-        thread {
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             var count = 0
-
-            while (ServiceClient.serviceVersion.also { serviceVersion = it } <= 0 && count++ < 100) {
-                Thread.sleep(100)
+            var delayMs = 50L
+            while (ServiceClient.serviceVersion.also { serviceVersion = it } <= 0 && count++ < 40) {
+                kotlinx.coroutines.delay(delayMs)
+                delayMs = (delayMs * 2).coerceAtMost(400L)
             }
-
             if (serviceVersion > 0) {
                 workMode = ServiceClient.managerWorkMode
-
-                lifecycleScope.launch {
-                    loadEnabledIndicator(serviceVersion, workMode)
+                withContext(Dispatchers.Main) {
+                    if (isAdded) loadEnabledIndicator(serviceVersion, workMode)
                 }
             }
         }

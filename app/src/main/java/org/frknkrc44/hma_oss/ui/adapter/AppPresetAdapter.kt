@@ -7,7 +7,6 @@ import icu.nullptr.hidemyapplist.service.ServiceClient
 import icu.nullptr.hidemyapplist.ui.adapter.AppSelectAdapter
 import icu.nullptr.hidemyapplist.ui.view.AppItemView
 import icu.nullptr.hidemyapplist.util.PackageHelper
-import kotlinx.coroutines.runBlocking
 
 class AppPresetAdapter(
     private val presetName: String
@@ -43,23 +42,17 @@ class AppPresetAdapter(
     private inner class PresetFilter : Filter() {
 
         override fun performFiltering(constraint: CharSequence): FilterResults {
-            return runBlocking {
-                val constraintLowered = constraint.toString().trim().lowercase()
-                val filteredList = packages.filter {
-                    if (constraintLowered.isEmpty()) return@filter true
-
-                    if (it.lowercase().contains(constraintLowered)) return@filter true
-
-                    try {
-                        val label = PackageHelper.loadAppLabel(it)
-                        return@filter label.lowercase().contains(constraintLowered)
-                    } catch (_: Throwable) {
-                        return@filter false
-                    }
+            val constraintLowered = constraint.toString().trim().lowercase()
+            val filteredList = packages.filter {
+                if (constraintLowered.isEmpty()) return@filter true
+                if (it.lowercase().contains(constraintLowered)) return@filter true
+                try {
+                    PackageHelper.loadAppLabel(it).lowercase().contains(constraintLowered)
+                } catch (_: Throwable) {
+                    false
                 }
-
-                FilterResults().also { it.values = filteredList }
             }
+            return FilterResults().also { it.values = filteredList }
         }
 
         @Suppress("UNCHECKED_CAST", "NotifyDataSetChanged")

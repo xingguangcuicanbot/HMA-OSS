@@ -10,6 +10,7 @@ import android.os.Binder
 import android.os.UserHandle
 import android.os.UserManager
 import android.util.Log
+import android.util.LruCache
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toDrawable
 import icu.nullptr.hidemyapplist.MyApp.Companion.hmaApp
@@ -24,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.frknkrc44.hma_oss.BuildConfig
 import org.frknkrc44.hma_oss.R
@@ -37,8 +37,8 @@ object PackageHelper {
     class PackageCache(
         val info: PackageInfo,
         val label: String,
-        val icon: Drawable,
         val userId: Int,
+        val isSystem: Boolean,
     )
 
     object Comparators {
@@ -81,10 +81,23 @@ object PackageHelper {
 
     val isRefreshing = MutableSharedFlow<Boolean>(replay = 1)
 
+    @Volatile
+    private var cacheSnapshot: Map<String, PackageCache> = emptyMap()
+
+    private val iconCache = LruCache<String, Drawable>(64)
+
     val refreshing get() = isRefreshing.replayCache.isEmpty() || isRefreshing.get()
 
     init {
-        invalidateCache()
+        packageCache.tryEmit(emptyMap())
+        appList.tryEmit(emptyList())
+        isRefreshing.tryEmit(false)
+    }
+
+    fun ensureLoaded() {
+        if (cacheSnapshot.isEmpty() && !refreshing) {
+            invalidateCache()
+        }
     }
 
     fun invalidateCache(
@@ -97,41 +110,32 @@ object PackageHelper {
                 val um = hmaApp.getSystemService(Context.USER_SERVICE) as UserManager
                 val profiles = um.userProfiles
 
-                if (ConfigManager.packageQueryWorkaround) {
-                    mutableMapOf<String, PackageCache>().also { cacheMap ->
-                        for (userProfile: UserHandle in profiles) {
-                            val packages = ServiceClient.getPackageNames(userProfile.hashCode()) ?: arrayOf<String>()
-                            for (packageName in packages) {
-                                val packageInfo = ServiceClient.getPackageInfo(packageName, userProfile.hashCode())!!
-                                if (packageInfo.packageName in Constants.packagesShouldNotHide) continue
-                                packageInfo.applicationInfo?.let { appInfo ->
-                                    val label = pm.getApplicationLabel(appInfo).toString()
-                                    val icon = loadAppIconFromAppInfo(appInfo)
-                                    if (!cacheMap.containsKey(packageInfo.packageName)) {
-                                        cacheMap[packageInfo.packageName] = PackageCache(packageInfo, label, icon, userProfile.hashCode())
-                                    }
-                                }
-                            }
+                mutableMapOf<String, PackageCache>().also { cacheMap ->
+                    for (userProfile: UserHandle in profiles) {
+                        val packages = if (ConfigManager.packageQueryWorkaround) {
+                            loadPackagesViaService(pm, userProfile.hashCode())
+                        } else {
+                            getInstalledPackagesAsUser(pm, userProfile.hashCode())
                         }
-                    }
-                } else {
-                    mutableMapOf<String, PackageCache>().also { cacheMap ->
-                        for (userProfile: UserHandle in profiles) {
-                            val packages = getInstalledPackagesAsUser(pm, userProfile.hashCode())
-                            for (packageInfo in packages) {
-                                if (packageInfo.packageName in Constants.packagesShouldNotHide) continue
-                                packageInfo.applicationInfo?.let { appInfo ->
-                                    val label = pm.getApplicationLabel(appInfo).toString()
-                                    val icon = loadAppIconFromAppInfo(appInfo)
-                                    if (!cacheMap.containsKey(packageInfo.packageName)) {
-                                        cacheMap[packageInfo.packageName] = PackageCache(packageInfo, label, icon, userProfile.hashCode())
-                                    }
+                        for (packageInfo in packages) {
+                            if (packageInfo.packageName in Constants.packagesShouldNotHide) continue
+                            packageInfo.applicationInfo?.let { appInfo ->
+                                val label = pm.getApplicationLabel(appInfo).toString()
+                                if (!cacheMap.containsKey(packageInfo.packageName)) {
+                                    cacheMap[packageInfo.packageName] = PackageCache(
+                                        info = packageInfo,
+                                        label = label,
+                                        userId = userProfile.hashCode(),
+                                        isSystem = appInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
+            cacheSnapshot = cache
+            iconCache.evictAll()
             packageCache.emit(cache)
             appList.emit(cache.keys.toList())
             isRefreshing.emit(false)
@@ -139,6 +143,13 @@ object PackageHelper {
             if (onFinished != null) {
                 invokeOnCompletion(onFinished)
             }
+        }
+    }
+
+    private fun loadPackagesViaService(pm: PackageManager, userId: Int): List<PackageInfo> {
+        val names = ServiceClient.getPackageNames(userId) ?: return emptyList()
+        return names.mapNotNull { name ->
+            ServiceClient.getPackageInfo(name, userId)
         }
     }
 
@@ -154,36 +165,31 @@ object PackageHelper {
         appList.emit(list)
     }
 
-    private suspend fun getCacheNoThrow() = try {
-        packageCache.first()
-    } catch (_: Throwable) {
-        mapOf()
-    }
+    fun exists(packageName: String) = cacheSnapshot.contains(packageName)
 
-    fun exists(packageName: String) = runBlocking {
-        getCacheNoThrow().contains(packageName)
-    }
+    fun loadPackageInfo(packageName: String): PackageInfo =
+        cacheSnapshot[packageName]?.info ?: throw NoSuchElementException(packageName)
 
-    fun loadPackageInfo(packageName: String): PackageInfo = runBlocking {
-        getCacheNoThrow()[packageName]!!.info
-    }
+    fun loadAppLabel(packageName: String): String =
+        cacheSnapshot[packageName]?.label ?: packageName
 
-    fun loadAppLabel(packageName: String): String = runBlocking {
-        getCacheNoThrow()[packageName]?.label ?: packageName
-    }
-
-    fun loadAppIcon(packageName: String): Drawable = runBlocking {
-        getCacheNoThrow()[packageName]?.icon ?:
+    fun loadAppIcon(packageName: String): Drawable {
+        iconCache.get(packageName)?.let { return it }
+        val appInfo = cacheSnapshot[packageName]?.info?.applicationInfo
+        val icon = if (appInfo != null) {
+            loadAppIconFromAppInfo(appInfo)
+        } else {
             android.R.drawable.sym_def_app_icon.asDrawable(hmaApp)
+        }
+        iconCache.put(packageName, icon)
+        return icon
     }
 
-    fun loadUserId(packageName: String): Int = runBlocking {
-        getCacheNoThrow()[packageName]?.userId ?: 0
-    }
+    fun loadUserId(packageName: String): Int =
+        cacheSnapshot[packageName]?.userId ?: 0
 
-    fun isSystem(packageName: String): Boolean = runBlocking {
-        getCacheNoThrow()[packageName]?.info?.applicationInfo?.flags?.and(ApplicationInfo.FLAG_SYSTEM) != 0
-    }
+    fun isSystem(packageName: String): Boolean =
+        cacheSnapshot[packageName]?.isSystem == true
 
     fun loadAppIconFromAppInfo(appInfo: ApplicationInfo): Drawable {
         return if (appInfo.packageName == BuildConfig.APPLICATION_ID) {
@@ -226,8 +232,7 @@ object PackageHelper {
         return if (userId == currentUserID) {
             pm.getInstalledPackages(0)
         } else {
-            val packages = ServiceClient.getPackageNames(userId) ?: arrayOf<String>()
-            packages.mapNotNull { ServiceClient.getPackageInfo(it, userId) }
+            loadPackagesViaService(pm, userId)
         }
     }
 

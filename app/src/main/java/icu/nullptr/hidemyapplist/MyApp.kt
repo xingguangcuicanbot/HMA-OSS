@@ -10,6 +10,8 @@ import icu.nullptr.hidemyapplist.service.ServiceClient
 import icu.nullptr.hidemyapplist.util.ConfigUtils.Companion.getLocale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import me.zhanghai.android.appiconloader.AppIconLoader
 import org.frknkrc44.hma_oss.R
 
@@ -18,7 +20,8 @@ class MyApp : Application() {
         lateinit var hmaApp: MyApp
     }
 
-    val globalScope = CoroutineScope(Dispatchers.Default)
+    private val applicationJob = SupervisorJob()
+    val globalScope = CoroutineScope(applicationJob + Dispatchers.Default)
     val appIconLoader by lazy {
         val iconSize = resources.getDimensionPixelSize(R.dimen.app_icon_size)
         AppIconLoader(iconSize, false, this)
@@ -47,5 +50,11 @@ class MyApp : Application() {
             ServiceClient.log(Log.ERROR, t.name, e.stackTraceToString())
             handler?.uncaughtException(t, e)
         }
+    }
+
+    override fun onTerminate() {
+        applicationJob.cancel()
+        globalScope.cancel()
+        super.onTerminate()
     }
 }

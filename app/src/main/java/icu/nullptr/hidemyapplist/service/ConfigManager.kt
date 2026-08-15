@@ -177,6 +177,10 @@ object ConfigManager {
         return config.templates.containsKey(name)
     }
 
+    fun hasSettingTemplate(name: String?): Boolean {
+        return config.settingsTemplates.containsKey(name)
+    }
+
     fun getTemplateList(): MutableList<TemplateInfo> {
         return config.templates.mapTo(mutableListOf()) { TemplateInfo(it.key, PTType.APP, it.value.isWhitelist) }
     }
@@ -286,8 +290,19 @@ object ConfigManager {
     }
 
     fun setAppConfig(packageName: String, appConfig: JsonConfig.AppConfig?) {
-        if (appConfig == null) config.scope.remove(packageName)
-        else config.scope[packageName] = appConfig
+        setAppConfigs(mapOf(packageName to appConfig))
+    }
+
+    fun setAppConfigs(configs: Map<String, JsonConfig.AppConfig?>) {
+        for ((packageName, appConfig) in configs) {
+            if (appConfig == null) config.scope.remove(packageName)
+            else config.scope[packageName] = appConfig
+        }
+        saveConfig()
+    }
+
+    fun update(block: JsonConfig.() -> Unit) {
+        config.block()
         saveConfig()
     }
 
@@ -338,19 +353,7 @@ object ConfigManager {
     }
 
     fun getRawConfig(deepCopy: Boolean): JsonConfig {
-        if (deepCopy) {
-            val scopeCopy = config.scope.toMutableMap()
-            val templateCopy = config.templates.toMutableMap()
-            val settingsTemplateCopy = config.settingsTemplates.toMutableMap()
-
-            return config.copy(
-                scope = scopeCopy,
-                templates = templateCopy,
-                settingsTemplates = settingsTemplateCopy,
-            )
-        }
-
-        return config
+        return if (deepCopy) config.deepCopy() else config
     }
 
     fun resetConfig() {

@@ -45,6 +45,12 @@ class AppDataIsolationHook : IFrameworkHook {
         )
     }
 
+    private val processListClass: Class<*>? by lazy {
+        runCatching {
+            Class.forName(PROCESS_LIST_CLASS, true, SystemServerHook.classLoader)
+        }.getOrNull()
+    }
+
     private val isAltIsolationEnabled get() = config?.let {
         it.altAppDataIsolation || it.altVoldAppDataIsolation
     } ?: false
@@ -61,9 +67,7 @@ class AppDataIsolationHook : IFrameworkHook {
                 PROCESS_LIST_CLASS,
                 "startProcess",
             ) { _, frame, _ ->
-                val processListClazz = runCatching {
-                    Class.forName(PROCESS_LIST_CLASS, true, SystemServerHook.classLoader)
-                }.getOrNull()
+                val processListClazz = processListClass
 
                 if (config?.altAppDataIsolation ?: false) {
                     val isEnabled = getBooleanField(
@@ -160,7 +164,8 @@ class AppDataIsolationHook : IFrameworkHook {
                     }
 
                     if (config?.skipSystemAppDataIsolation ?: false) {
-                        val isSystemApp = service?.systemApps?.any { apps.contains(it) } ?: false
+                        val systemApps = service?.systemApps
+                        val isSystemApp = systemApps != null && apps.any { it in systemApps }
                         logD(TAG) { "@needsStorageDataIsolation $uid and ${apps.contentToString()} - isSystemApp: $isSystemApp" }
 
                         if (isSystemApp) {

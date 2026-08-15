@@ -81,19 +81,15 @@ object Utils {
     }
 
     fun checkSplitPackages(appInfo: ApplicationInfo, onZipFile: (String, ZipFile) -> Boolean): Boolean {
-        val allLocations = setOf(appInfo.sourceDir, appInfo.publicSourceDir) /*+
-                (appInfo.splitSourceDirs ?: arrayOf()) +
-                (appInfo.splitPublicSourceDirs ?: arrayOf())*/
+        val allLocations = setOfNotNull(appInfo.sourceDir, appInfo.publicSourceDir)
 
-        return allLocations.any { filePath ->
-            ZipFile(filePath).use { zipFile ->
-                if (onZipFile(filePath, zipFile)) {
-                    return true
-                }
-            }
-
-            return false
+        for (filePath in allLocations) {
+            val matched = runCatching {
+                ZipFile(filePath).use { zipFile -> onZipFile(filePath, zipFile) }
+            }.getOrDefault(false)
+            if (matched) return true
         }
+        return false
     }
 
     fun JsonConfig.cleanRemnantsFromConfig() {

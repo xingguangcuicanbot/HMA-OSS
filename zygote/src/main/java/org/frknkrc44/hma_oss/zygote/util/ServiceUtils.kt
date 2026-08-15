@@ -20,10 +20,11 @@ import icu.nullptr.hidemyapplist.common.Utils.isAppInstalled
 import org.frknkrc44.hma_oss.common.BuildConfig
 import org.frknkrc44.hma_oss.zygote.Magic
 import org.frknkrc44.hma_oss.zygote.service.HMAService.Companion.service
+import org.frknkrc44.hma_oss.zygote.service.HMAServiceCache
+import java.util.concurrent.ConcurrentHashMap
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logE
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logI
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logV
-import org.frknkrc44.hma_oss.zygote.util.ZLUtils.callMethod
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.callMethodWithTypes
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.findField
 import rikka.hidden.compat.UserManagerApis
@@ -54,19 +55,47 @@ object ServiceUtils {
         return service
     }
 
+    private val packageNameMethodCache = ConcurrentHashMap<Class<*>, java.lang.reflect.Method>()
+    private val packageNameFieldCache = ConcurrentHashMap<Class<*>, java.lang.reflect.Field>()
+    private val packageNameMethodMissing = ConcurrentHashMap.newKeySet<Class<*>>()
+    private val packageNameFieldMissing = ConcurrentHashMap.newKeySet<Class<*>>()
+
     fun getPackageNameFromPackageSettings(packageSettings: Any?): String? {
         if (packageSettings == null) return null
+        val clazz = packageSettings.javaClass
 
-        return try {
-            callMethod(packageSettings, "getPackageName") as String?
-        } catch (_: Throwable) {
-            runCatching {
-                findField(
-                    packageSettings::class.java,
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "mName" else "name"
-                )?.apply { isAccessible = true }?.get(packageSettings) as? String
+        val method = packageNameMethodCache[clazz] ?: if (clazz in packageNameMethodMissing) {
+            null
+        } else {
+            val found = runCatching {
+                getDeclaredMethod(clazz, "getPackageName").apply { isAccessible = true }
             }.getOrNull()
+            if (found == null) {
+                packageNameMethodMissing.add(clazz)
+                null
+            } else {
+                packageNameMethodCache[clazz] = found
+                found
+            }
         }
+        if (method != null) {
+            return runCatching { method.invoke(packageSettings) as? String }.getOrNull()
+        }
+
+        val fieldName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) "mName" else "name"
+        val field = packageNameFieldCache[clazz] ?: if (clazz in packageNameFieldMissing) {
+            null
+        } else {
+            val found = findField(clazz, fieldName)?.apply { isAccessible = true }
+            if (found == null) {
+                packageNameFieldMissing.add(clazz)
+                null
+            } else {
+                packageNameFieldCache[clazz] = found
+                found
+            }
+        }
+        return runCatching { field?.get(packageSettings) as? String }.getOrNull()
     }
 
     val packageManager get() = ActivityThread.currentActivityThread().application.packageManager!!
@@ -78,10 +107,15 @@ object ServiceUtils {
     }
 
     fun getCallingApps(callingUid: Int): Array<String> {
-        if (callingUid == Constants.UID_SYSTEM) return arrayOf()
-        return binderLocalScope {
+        if (callingUid == Constants.UID_SYSTEM) return emptyArray()
+        HMAServiceCache.instance.getPackagesForUid(callingUid)?.let { return it }
+        val packages = binderLocalScope {
             service?.pms?.getPackagesForUid(callingUid)
-        } ?: arrayOf()
+        } ?: emptyArray()
+        if (packages.isNotEmpty()) {
+            HMAServiceCache.instance.putPackagesForUid(callingUid, packages)
+        }
+        return packages
     }
 
     fun findAndVerifyAppSignature(pms: IPackageManager): Int {

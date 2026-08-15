@@ -11,7 +11,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DividerItemDecoration
 import androidx.recyclerview.widget.LinearLayoutManager
 import dev.androidbroadcast.vbpd.viewBinding
-import icu.nullptr.hidemyapplist.MyApp
 import icu.nullptr.hidemyapplist.common.OSUtils
 import icu.nullptr.hidemyapplist.service.PrefManager
 import icu.nullptr.hidemyapplist.service.ServiceClient
@@ -19,7 +18,9 @@ import icu.nullptr.hidemyapplist.ui.adapter.LogAdapter
 import icu.nullptr.hidemyapplist.ui.util.contentResolver
 import icu.nullptr.hidemyapplist.ui.util.setupToolbar
 import icu.nullptr.hidemyapplist.ui.util.showToast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.frknkrc44.hma_oss.R
 import org.frknkrc44.hma_oss.databinding.FragmentLogsBinding
 import java.text.SimpleDateFormat
@@ -31,6 +32,9 @@ class LogsFragment(
     private val loadingIndicator: View,
     private val toolbar: Toolbar,
 ) : Fragment(R.layout.fragment_logs) {
+    companion object {
+        private const val MAX_VISIBLE_LOGS = 2000
+    }
 
     private val binding by viewBinding(FragmentLogsBinding::bind)
     private val adapter by lazy { LogAdapter(requireContext()) }
@@ -66,38 +70,43 @@ class LogsFragment(
 
         loadingIndicator.isVisible = true
 
-        MyApp.hmaApp.globalScope.launch {
-            logCache = try {
-                ServiceClient.logs
-            } catch (_: Throwable) {
-                "[ERROR] <01-01 01:01:01> (${getString(R.string.app_name)}) Cannot read logs due to Binder issues, try reading ${ServiceClient.logFileLocation} manually"
-            }
-
-            val raw = logCache?.split("\n")
-            if (raw != null) {
-                val logList = buildList {
-                    val cur = StringBuilder()
-                    for (line in raw) {
-                        if (line.startsWith('[')) {
-                            if (cur.isNotEmpty()) {
-                                val log = LogAdapter.parseLog(cur.toString())
-                                if (log != null) add(log)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val (cache, capped) = withContext(Dispatchers.IO) {
+                val cache = try {
+                    ServiceClient.logs
+                } catch (_: Throwable) {
+                    "[ERROR] <01-01 01:01:01> (${getString(R.string.app_name)}) Cannot read logs due to Binder issues, try reading ${ServiceClient.logFileLocation} manually"
+                }
+                val raw = cache?.split("\n")
+                val logList = if (raw != null) {
+                    buildList {
+                        val cur = StringBuilder()
+                        for (line in raw) {
+                            if (line.startsWith('[')) {
+                                if (cur.isNotEmpty()) {
+                                    val log = LogAdapter.parseLog(cur.toString())
+                                    if (log != null) add(log)
+                                }
+                                cur.clear()
                             }
-                            cur.clear()
+                            cur.append(line)
                         }
-                        cur.append(line)
+                        if (cur.isNotEmpty()) {
+                            val log = LogAdapter.parseLog(cur.toString())
+                            if (log != null) add(log)
+                        }
+                        if (!PrefManager.logFilter_reverseOrder) reverse()
                     }
-                    if (cur.isNotEmpty()) {
-                        val log = LogAdapter.parseLog(cur.toString())
-                        if (log != null) add(log)
-                    }
-                    if (!PrefManager.logFilter_reverseOrder) reverse()
+                } else {
+                    emptyList()
                 }
-
-                lifecycleScope.launch {
-                    loadingIndicator.isVisible = false
-                    adapter.logs = logList
-                }
+                val capped = if (logList.size > MAX_VISIBLE_LOGS) logList.take(MAX_VISIBLE_LOGS) else logList
+                cache to capped
+            }
+            logCache = cache
+            if (isAdded) {
+                loadingIndicator.isVisible = false
+                adapter.logs = capped
             }
         }
     }

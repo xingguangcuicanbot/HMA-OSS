@@ -141,6 +141,8 @@ abstract class AppSelectFragment : Fragment(R.layout.fragment_app_select) {
             )
         )
 
+        PackageHelper.ensureLoaded()
+
         lifecycleScope.launch {
             PackageHelper.isRefreshing
                 .flowWithLifecycle(lifecycle)

@@ -7,14 +7,27 @@ import org.frknkrc44.hma_oss.zygote.service.HMAService.Companion.service
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 @Suppress("SpellCheckingInspection")
 object Logcat {
     private val logdReady: Boolean by lazy { SystemProperties.get("init.svc.logd") == "running" }
 
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val dateFormat = ThreadLocal.withInitial {
+        SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
+    }
+
+    private val executor = ThreadPoolExecutor(
+        1,
+        1,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(256),
+        { runnable -> Thread(runnable, "HMA-Log").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardOldestPolicy(),
+    ).apply { allowCoreThreadTimeOut(true) }
 
     fun logV(tag: String, cause: Throwable? = null, msg: () -> String) = logWithLevel(Log.VERBOSE, tag, cause, msg)
 
@@ -33,20 +46,19 @@ object Logcat {
     fun logELegacy(tag: String, msg: String, cause: Throwable?) = logE(tag, cause) { msg }
 
     fun logWithLevel(level: Int, tag: String, cause: Throwable? = null, msg: () -> String) {
-        if (level != Log.ERROR && service?.config?.errorOnlyLog == true) return
-        if (level <= Log.DEBUG && service?.config?.detailLog == false) return
+        val config = service?.config
+        if (level != Log.ERROR && config?.errorOnlyLog == true) return
+        if (level <= Log.DEBUG && config?.detailLog != true) return
         if (level == Log.VERBOSE && !BuildConfig.DEBUG) return
 
         val parsedMsg = parseLog(level, tag, msg(), cause)
 
-        // add into our log
-        service?.apply {
+        service?.let { svc ->
             executor.execute {
-                addLog(parsedMsg)
+                svc.addLog(parsedMsg)
             }
         }
 
-        // add into logcat if available
         println(parsedMsg)
     }
 
@@ -59,7 +71,7 @@ object Logcat {
             Log.ERROR   -> "ERROR"
             else        -> "?WTF?"
         }
-        val date = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+        val date = dateFormat.get()!!.format(Date())
         append("[$levelStr] <$date> ($tag) $msg")
         if (!endsWith('\n')) append('\n')
         if (cause != null) append(Log.getStackTraceString(cause))

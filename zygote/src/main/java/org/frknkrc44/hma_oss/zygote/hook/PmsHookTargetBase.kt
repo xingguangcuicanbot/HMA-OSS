@@ -15,7 +15,7 @@ import org.frknkrc44.hma_oss.zygote.service.HMAService.Companion.service
 import org.frknkrc44.hma_oss.zygote.service.HMAServiceCache
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logI
-import org.frknkrc44.hma_oss.zygote.util.Logcat.logV
+
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.getCallingApps
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.getPackageNameFromPackageSettings
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.args
@@ -216,12 +216,15 @@ abstract class PmsHookTargetBase : IFrameworkHook {
         val callingUid = findCallingUid()
         if (callingUid == null || callingUid == Constants.UID_SYSTEM) return
         val targetApp = findTargetApp() ?: return
-        logV(TAG) { "@$methodName incoming query: $callingUid => $targetApp" }
-        if (HMAServiceCache.instance.shouldHideFromUid(callingUid, targetApp) == true) {
-            applyReturnValue()
-            service?.increasePMFilterCount(callingUid)
-            logD(TAG) { "@$methodName caller cache: $callingUid, target: $targetApp" }
-            return
+        when (HMAServiceCache.instance.shouldHideFromUid(callingUid, targetApp)) {
+            true -> {
+                applyReturnValue()
+                service?.increasePMFilterCount(callingUid)
+                logD(TAG) { "@$methodName caller cache: $callingUid, target: $targetApp" }
+                return
+            }
+            false -> return
+            null -> Unit
         }
         val callingUserId = getUserFromCallingUid(callingUid)
         val callingApps = findCallingApps(callingUid)
@@ -231,8 +234,15 @@ abstract class PmsHookTargetBase : IFrameworkHook {
             applyReturnValue()
             val last = lastFilteredApp.getAndSet(caller)
             if (last != caller) logI(TAG) { "@$methodName: query from $caller" }
-            HMAServiceCache.instance.putShouldHideUidCache(callingUid, caller, targetApp)
+            HMAServiceCache.instance.putHideDecision(callingUid, caller, targetApp, true)
             service?.increasePMFilterCount(caller)
+        } else {
+            HMAServiceCache.instance.putHideDecision(
+                callingUid,
+                callingApps?.firstOrNull(),
+                targetApp,
+                false,
+            )
         }
     }
 
@@ -245,10 +255,20 @@ abstract class PmsHookTargetBase : IFrameworkHook {
         val callingUid = findCallingUid() ?: return
         if (callingUid == Constants.UID_SYSTEM) return
 
+        val query = findTargetApp() ?: return
+
+        val cached = HMAServiceCache.instance.getInstallerDecision(callingUid, query)
+        if (cached != null) {
+            if (cached != Constants.FAKE_INSTALLATION_SOURCE_DISABLED) {
+                applyReturnValue(cached)
+                service?.increaseInstallerFilterCount(callingUid)
+            }
+            return
+        }
+
         val callingApps = getCallingApps(callingUid)
         val callingUser = getUserFromCallingUid(callingUid)
-
-        val query = findTargetApp() ?: return
+        var decided = Constants.FAKE_INSTALLATION_SOURCE_DISABLED
 
         for (caller in callingApps) {
             val isHide = service?.shouldHideInstallationSource(caller, query, callingUser)
@@ -258,9 +278,11 @@ abstract class PmsHookTargetBase : IFrameworkHook {
             logD(TAG) { "@$methodName: Applied installer hiding for $caller - $callingUid => $isHide" }
 
             applyReturnValue(isHide)
-
+            decided = isHide
             service?.increaseInstallerFilterCount(caller)
             break
         }
+
+        HMAServiceCache.instance.putInstallerDecision(callingUid, query, decided)
     }
 }

@@ -9,7 +9,6 @@ import androidx.fragment.app.setFragmentResultListener
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.androidbroadcast.vbpd.viewBinding
-import icu.nullptr.hidemyapplist.MyApp.Companion.hmaApp
 import icu.nullptr.hidemyapplist.service.ConfigManager
 import icu.nullptr.hidemyapplist.service.ServiceClient
 import icu.nullptr.hidemyapplist.ui.fragment.ScopeFragmentArgs
@@ -17,7 +16,10 @@ import icu.nullptr.hidemyapplist.ui.util.navController
 import icu.nullptr.hidemyapplist.ui.util.navigate
 import icu.nullptr.hidemyapplist.ui.util.setEdge2EdgeFlags
 import icu.nullptr.hidemyapplist.ui.util.setupToolbar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.lifecycle.lifecycleScope
 import org.frknkrc44.hma_oss.R
 import org.frknkrc44.hma_oss.databinding.FragmentPresetManageBinding
 import org.frknkrc44.hma_oss.ui.adapter.AppPresetListAdapter
@@ -45,10 +47,11 @@ class PresetManageFragment : Fragment(R.layout.fragment_preset_manage) {
 
                 progressDialog.show()
 
-                hmaApp.globalScope.launch {
+                viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                     ServiceClient.reloadPresetsFromScratch()
-
-                    progressDialog.dismiss()
+                    withContext(Dispatchers.Main) {
+                        if (isAdded) progressDialog.dismiss()
+                    }
                 }
             },
         )

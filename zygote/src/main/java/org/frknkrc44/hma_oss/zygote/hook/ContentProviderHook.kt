@@ -8,12 +8,12 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import com.v7878.unsafe.invoke.EmulatedStackFrame
-import icu.nullptr.hidemyapplist.common.CollectionUtils.firstWithType
 import org.frknkrc44.hma_oss.zygote.service.BulkHooker
 import org.frknkrc44.hma_oss.zygote.service.HMAService.Companion.service
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logD
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils
 import org.frknkrc44.hma_oss.zygote.util.ZLUtils.args
+import org.frknkrc44.hma_oss.zygote.util.ZLUtils.getArgument
 import org.frknkrc44.hma_oss.zygote.util.ZygoteConstants.CONTENT_PROVIDER_TRANSPORT_CLASS
 
 class ContentProviderHook : IFrameworkHook {
@@ -30,25 +30,17 @@ class ContentProviderHook : IFrameworkHook {
                 CONTENT_PROVIDER_TRANSPORT_CLASS,
                 "query",
             ) { _, frame, returnValue ->
-                val callingApps = getCallingPackages(frame)
+                val uri = findArg<Uri>(frame) ?: return@hookAfter
+                if (uri.authority != "settings") return@hookAfter
 
+                val callingApps = getCallingPackages(frame)
                 val caller = callingApps.firstOrNull { service?.isAnySettingsReplacementsEnabled(it) ?: false }
                 if (caller == null) return@hookAfter
-
-                val uriIdx = frame.args.indexOfFirst { it is Uri }
-                val uri = frame.args[uriIdx] as Uri
-
-                if (uri.authority != "settings") return@hookAfter
 
                 val segments = uri.pathSegments
                 if (segments.isEmpty()) return@hookAfter
 
-                logD(TAG) {
-                    val projection = frame.args[uriIdx + 1] as Array<String>?
-                    val args = frame.args[uriIdx + 2] as Bundle?
-
-                    "@spoofSettings QUERY in ${callingApps.contentToString()}: $uri, ${projection?.contentToString()}, $args"
-                }
+                logD(TAG) { "@spoofSettings QUERY in ${callingApps.contentToString()}: $uri" }
 
                 val database = segments[0]
 
@@ -87,32 +79,34 @@ class ContentProviderHook : IFrameworkHook {
                         return@hookAfter
                     }
 
+                    val nameIndex = result.getColumnIndex("name")
+                    val valueIndex = result.getColumnIndex("value")
+                    val extraColumns = columns.keys.filter { it !in NV_PAIR }
+                    val extraIndexes = extraColumns.associateWith { result.getColumnIndex(it) }
                     var filteredEntryCount = 0
 
-                    while (result.moveToNext()) {
-                        val name = result.getString(columns.keys.indexOf("name"))
-                        keyColumn.add(name)
+                    try {
+                        while (result.moveToNext()) {
+                            val name = result.getString(nameIndex)
+                            keyColumn.add(name)
 
-                        val replacement = service?.getSpoofedSetting(caller, name, database)
-                        val value = if (replacement != null) {
-                            logD(TAG) { "@spoofSettings QUERY $name in $database replaced for $caller" }
+                            val replacement = service?.getSpoofedSetting(caller, name, database)
+                            val value = if (replacement != null) {
+                                logD(TAG) { "@spoofSettings QUERY $name in $database replaced for $caller" }
+                                filteredEntryCount++
+                                replacement.value
+                            } else {
+                                result.getString(valueIndex)
+                            }
 
-                            filteredEntryCount++
+                            valueColumn.add(value)
 
-                            replacement.value
-                        } else {
-                            result.getString(columns.keys.indexOf("value"))
-                        }
-
-                        valueColumn.add(value)
-
-                        if (columns.size > 2) {
-                            for (otherCol in columns.keys.filter { it !in NV_PAIR }) {
-                                val other = result.getString(columns.keys.indexOf(otherCol))
-
-                                columns[otherCol]!!.add(other)
+                            extraColumns.forEach { otherCol ->
+                                columns[otherCol]!!.add(result.getString(extraIndexes[otherCol]!!))
                             }
                         }
+                    } finally {
+                        result.close()
                     }
 
                     service?.increaseSettingsFilterCount(caller, filteredEntryCount)
@@ -165,12 +159,21 @@ class ContentProviderHook : IFrameworkHook {
         }
     }
 
+    private inline fun <reified T> findArg(frame: EmulatedStackFrame): T? {
+        val count = frame.type().parameterCount()
+        for (index in 0 until count) {
+            val value = runCatching { frame.getArgument(index) }.getOrNull()
+            if (value is T) return value
+        }
+        return null
+    }
+
     private fun getCallingPackages(frame: EmulatedStackFrame): Array<String> = try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val attrSource = frame.args.firstWithType<AttributionSource>()
-            arrayOf(attrSource.packageName!!)
+            val attrSource = findArg<AttributionSource>(frame)
+            arrayOf(attrSource!!.packageName!!)
         } else {
-            arrayOf(frame.args.firstWithType<String>())
+            arrayOf(findArg<String>(frame)!!)
         }
     } catch (_: Throwable) {
         ServiceUtils.getCallingApps()
