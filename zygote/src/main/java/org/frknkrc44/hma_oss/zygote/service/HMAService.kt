@@ -3,7 +3,6 @@ package org.frknkrc44.hma_oss.zygote.service
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.IPackageManager
-import android.content.pm.ResolveInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -36,10 +35,9 @@ import org.frknkrc44.hma_oss.zygote.util.Logcat.logI
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logW
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logWithLevel
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.findAndVerifyAppSignature
-import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.packageManager
+import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.queryIntentActivitiesAsUser
 import org.frknkrc44.hma_oss.zygote.util.WebViewUtils
 import org.frknkrc44.hma_oss.zygote.util.WebViewUtils.getWebviewProvider
-import org.frknkrc44.hma_oss.zygote.util.ZLUtils.callMethodWithTypes
 import rikka.hidden.compat.ActivityManagerApis
 import java.io.BufferedWriter
 import java.io.File
@@ -90,6 +88,7 @@ class HMAService(val pms: IPackageManager, val pmn: Any?, private var managerWor
         configStore.searchDataDir()
         service = this
         logcatAvailable = true
+        clearLogs()
         filterStats.attach(filterCountFile)
         loadFilterCount()
         loadConfig()
@@ -295,7 +294,7 @@ class HMAService(val pms: IPackageManager, val pmn: Any?, private var managerWor
         }
     }
 
-    override fun writeConfig(json: String) {
+    fun writeConfig(json: String) {
         if (!ensureManagerWorkModeOK()) return
 
         synchronized(configLock) {
@@ -332,10 +331,6 @@ class HMAService(val pms: IPackageManager, val pmn: Any?, private var managerWor
     override fun getServiceVersion() = BuildConfig.SERVICE_VERSION
 
     override fun getFilterCount() = filterStats.totalCount
-
-    override fun getLogs() = synchronized(loggerLock) {
-        logFile.readText()
-    }
 
     override fun clearLogs() {
         if (!ensureManagerWorkModeOK()) return
@@ -411,8 +406,6 @@ class HMAService(val pms: IPackageManager, val pmn: Any?, private var managerWor
 
     override fun getPackagesForPreset(presetName: String) =
         AppPresets.instance.getPresetByName(presetName)?.packages?.toTypedArray()
-
-    override fun readConfig() = config.toString()
 
     override fun forceStop(packageName: String?, userId: Int) {
         binderLocalScope {
@@ -580,19 +573,6 @@ class HMAService(val pms: IPackageManager, val pmn: Any?, private var managerWor
 
     // This part is a copy of Android code
     fun getLaunchIntentForPackageAsUser(packageName: String, userId: Int): Intent? {
-        // I am lazy to call IPackageManager
-        @Suppress("UNCHECKED_CAST")
-        fun queryIntentActivitiesAsUser(intent: Intent, userId: Int) = callMethodWithTypes(
-            packageManager,
-            "queryIntentActivitiesAsUser",
-            arrayOf(
-                Intent::class.java,
-                Int::class.javaPrimitiveType!!,
-                Int::class.javaPrimitiveType!!,
-            ),
-            arrayOf(intent, /* flags */ 0, userId)
-        ) as List<ResolveInfo>?
-
         val intentToResolve = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_INFO)
             setPackage(packageName)

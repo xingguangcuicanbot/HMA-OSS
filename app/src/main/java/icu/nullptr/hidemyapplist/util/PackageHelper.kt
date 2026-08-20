@@ -15,12 +15,12 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toDrawable
 import icu.nullptr.hidemyapplist.MyApp.Companion.hmaApp
 import icu.nullptr.hidemyapplist.common.Constants
-import icu.nullptr.hidemyapplist.service.ConfigManager
 import icu.nullptr.hidemyapplist.service.PrefManager
 import icu.nullptr.hidemyapplist.service.ServiceClient
 import icu.nullptr.hidemyapplist.ui.util.ThemeUtils.asDrawable
 import icu.nullptr.hidemyapplist.ui.util.asComponentName
 import icu.nullptr.hidemyapplist.ui.util.get
+import icu.nullptr.hidemyapplist.util.ConfigUtils.Companion.getLocale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
@@ -29,7 +29,6 @@ import kotlinx.coroutines.withContext
 import org.frknkrc44.hma_oss.BuildConfig
 import org.frknkrc44.hma_oss.R
 import java.text.Collator
-import java.util.Locale
 
 object PackageHelper {
     const val TAG = "PackageHelper"
@@ -37,24 +36,26 @@ object PackageHelper {
     class PackageCache(
         val info: PackageInfo,
         val label: String,
-        val userId: Int,
+        val userIds: HashSet<Int>,
         val isSystem: Boolean,
     )
 
     object Comparators {
         val byLabel = Comparator<String> { o1, o2 ->
             try {
-                val n1 = loadAppLabel(o1).lowercase(Locale.getDefault())
-                val n2 = loadAppLabel(o2).lowercase(Locale.getDefault())
-                Collator.getInstance(Locale.getDefault()).compare(n1, n2)
+                val locale = getLocale()
+                val n1 = loadAppLabel(o1).lowercase(locale)
+                val n2 = loadAppLabel(o2).lowercase(locale)
+                Collator.getInstance(locale).compare(n1, n2)
             } catch (_: Throwable) {
                 byPackageName.compare(o1, o2)
             }
         }
         val byPackageName = Comparator<String> { o1, o2 ->
-            val n1 = o1.lowercase(Locale.getDefault())
-            val n2 = o2.lowercase(Locale.getDefault())
-            Collator.getInstance(Locale.getDefault()).compare(n1, n2)
+            val locale = getLocale()
+            val n1 = o1.lowercase(locale)
+            val n2 = o2.lowercase(locale)
+            Collator.getInstance(locale).compare(n1, n2)
         }
         val byInstallTime = Comparator<String> { o1, o2 ->
             try {
@@ -112,20 +113,21 @@ object PackageHelper {
 
                 mutableMapOf<String, PackageCache>().also { cacheMap ->
                     for (userProfile: UserHandle in profiles) {
-                        val packages = if (ConfigManager.packageQueryWorkaround) {
-                            loadPackagesViaService(pm, userProfile.hashCode())
-                        } else {
-                            getInstalledPackagesAsUser(pm, userProfile.hashCode())
-                        }
-                        for (packageInfo in packages) {
-                            if (packageInfo.packageName in Constants.packagesShouldNotHide) continue
+                        val userId = userProfile.hashCode()
+                        val packages = ServiceClient.getPackageNames(userId) ?: arrayOf<String>()
+                        for (packageName in packages) {
+                            if (packageName in Constants.packagesShouldNotHide) continue
+                            val packageInfo = ServiceClient.getPackageInfo(packageName, userId) ?: continue
                             packageInfo.applicationInfo?.let { appInfo ->
                                 val label = pm.getApplicationLabel(appInfo).toString()
-                                if (!cacheMap.containsKey(packageInfo.packageName)) {
-                                    cacheMap[packageInfo.packageName] = PackageCache(
+                                val existing = cacheMap[packageName]
+                                if (existing != null) {
+                                    existing.userIds.add(userId)
+                                } else {
+                                    cacheMap[packageName] = PackageCache(
                                         info = packageInfo,
                                         label = label,
-                                        userId = userProfile.hashCode(),
+                                        userIds = HashSet<Int>().apply { add(userId) },
                                         isSystem = appInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0,
                                     )
                                 }
@@ -143,13 +145,6 @@ object PackageHelper {
             if (onFinished != null) {
                 invokeOnCompletion(onFinished)
             }
-        }
-    }
-
-    private fun loadPackagesViaService(pm: PackageManager, userId: Int): List<PackageInfo> {
-        val names = ServiceClient.getPackageNames(userId) ?: return emptyList()
-        return names.mapNotNull { name ->
-            ServiceClient.getPackageInfo(name, userId)
         }
     }
 
@@ -185,8 +180,8 @@ object PackageHelper {
         return icon
     }
 
-    fun loadUserId(packageName: String): Int =
-        cacheSnapshot[packageName]?.userId ?: 0
+    fun loadUserIds(packageName: String): Set<Int> =
+        cacheSnapshot[packageName]?.userIds ?: emptySet()
 
     fun isSystem(packageName: String): Boolean =
         cacheSnapshot[packageName]?.isSystem == true
@@ -225,14 +220,6 @@ object PackageHelper {
             val pkgInfo =  getPackageInfo(BuildConfig.APPLICATION_ID, PackageManager.GET_ACTIVITIES)!!
 
             return pkgInfo.activities?.firstOrNull { it.targetActivity != null }?.asComponentName()
-        }
-    }
-
-    fun getInstalledPackagesAsUser(pm: PackageManager, userId: Int): List<PackageInfo> {
-        return if (userId == currentUserID) {
-            pm.getInstalledPackages(0)
-        } else {
-            loadPackagesViaService(pm, userId)
         }
     }
 

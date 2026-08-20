@@ -36,6 +36,6 @@ kotlin {
 
 dependencies {
     api(libs.kotlinx.serialization.json)
-    compileOnly(libs.dev.rikka.hidden.stub)
+    compileOnly(projects.stub)
     testImplementation("junit:junit:4.13.2")
 }

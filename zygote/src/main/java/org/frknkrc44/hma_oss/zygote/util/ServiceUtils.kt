@@ -2,7 +2,9 @@ package org.frknkrc44.hma_oss.zygote.util
 
 import android.app.ActivityThread
 import android.content.Context.USER_SERVICE
+import android.content.Intent
 import android.content.pm.IPackageManager
+import android.content.pm.ResolveInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
@@ -30,27 +32,21 @@ import org.frknkrc44.hma_oss.zygote.util.ZLUtils.findField
 import rikka.hidden.compat.UserManagerApis
 import java.io.File
 
-
 object ServiceUtils {
     private const val TAG = "ServiceUtils"
 
     @Throws(InterruptedException::class)
     fun waitForService(name: String?): IBinder? {
-        try {
-            return getDeclaredMethod(
-                ServiceManager::class.java,
-                "waitForService",
-                String::class.java,
-            ).invoke(null, name) as IBinder?
-        } catch (e: Throwable) {
-            logE(TAG, e) { "An error occurred on waitForService" }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return ServiceManager.waitForService(name)
         }
 
         var service: IBinder? = null
+        var count = 0
 
         do {
             Thread.sleep(250)
-        } while ((ServiceManager.getService(name).also { service = it }) == null)
+        } while ((ServiceManager.getService(name).also { service = it }) == null && ++count < 100)
 
         return service
     }
@@ -128,14 +124,8 @@ object ServiceUtils {
 
                 runCatching {
                     userIds.forEach {
-                        val profiles = callMethodWithTypes(
-                            userManager,
-                            "getProfileIds",
-                            arrayOf(Int::class.javaPrimitiveType!!, Boolean::class.javaPrimitiveType!!),
-                            arrayOf(it, false),
-                        ) ?: return@forEach
-
-                        (profiles as IntArray).forEach { pId -> set.add(pId) }
+                        val profiles = userManager.getProfileIds(it, false)
+                        profiles.forEach { pId -> set.add(pId) }
                     }
                 }.onFailure {
                     set.addAll(userIds)
@@ -216,4 +206,17 @@ object ServiceUtils {
     val sAppDataIsolationEnabled by lazy {
         PropertyUtils.isAppDataIsolationEnabled || service?.config?.altAppDataIsolation == true
     }
+
+    // I am lazy to call IPackageManager
+    @Suppress("UNCHECKED_CAST")
+    fun queryIntentActivitiesAsUser(intent: Intent, userId: Int) = callMethodWithTypes(
+        packageManager,
+        "queryIntentActivitiesAsUser",
+        arrayOf(
+            Intent::class.java,
+            Int::class.javaPrimitiveType!!,
+            Int::class.javaPrimitiveType!!,
+        ),
+        arrayOf(intent, /* flags */ 0, userId)
+    ) as List<ResolveInfo>?
 }

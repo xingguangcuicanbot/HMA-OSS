@@ -66,8 +66,6 @@ class ConfigStore {
         filterCountFile = File("$dataDir/filter_count.json")
         logFile = File("$dataDir/log/runtime.log")
         oldLogFile = File("$dataDir/log/old.log")
-        logFile.renameTo(oldLogFile)
-        logFile.createNewFile()
 
         logI(TAG) { "Data dir: $dataDir" }
     }
