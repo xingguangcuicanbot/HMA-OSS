@@ -35,6 +35,7 @@ import org.frknkrc44.hma_oss.zygote.util.Logcat.logI
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logW
 import org.frknkrc44.hma_oss.zygote.util.Logcat.logWithLevel
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.findAndVerifyAppSignature
+import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.isConflictingModuleInstalled
 import org.frknkrc44.hma_oss.zygote.util.ServiceUtils.queryIntentActivitiesAsUser
 import org.frknkrc44.hma_oss.zygote.util.WebViewUtils
 import org.frknkrc44.hma_oss.zygote.util.WebViewUtils.getWebviewProvider
@@ -46,7 +47,7 @@ import java.io.FileOutputStream
 import java.io.OutputStreamWriter
 import java.lang.reflect.Modifier
 
-class HMAService(val pms: IPackageManager, val pmn: Any?, private var managerWorkMode: Int) : IHMAService.Stub() {
+class HMAService(val pms: IPackageManager, val pmn: Any?) : IHMAService.Stub() {
 
     companion object {
         private const val TAG = "HMA-Service"
@@ -55,6 +56,8 @@ class HMAService(val pms: IPackageManager, val pmn: Any?, private var managerWor
 
     @Volatile
     private var logcatAvailable = false
+
+    private var managerWorkMode: Int = Constants.MANAGER_WORK_MODE_UNKNOWN
 
     private val configStore = ConfigStore()
     private val presetRepository = PresetRepository(pms)
@@ -85,6 +88,13 @@ class HMAService(val pms: IPackageManager, val pmn: Any?, private var managerWor
     private var logWriter: BufferedWriter? = null
 
     init {
+        managerWorkMode = if (pms.isConflictingModuleInstalled()) {
+            logE(TAG) { "Conflicting module detected, skipping hook" }
+            Constants.MANAGER_WORK_MODE_NO_HOOKS
+        } else {
+            Constants.MANAGER_WORK_MODE_LOADING
+        }
+
         configStore.searchDataDir()
         service = this
         logcatAvailable = true
