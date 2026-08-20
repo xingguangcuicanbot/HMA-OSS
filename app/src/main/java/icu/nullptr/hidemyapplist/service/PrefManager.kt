@@ -92,7 +92,7 @@ object PrefManager {
         }
 
     var bypassRiskyPackageWarning: Boolean
-        get() = pref.getBoolean(PREF_BYPASS_RISKY_PACKAGE_WARNING, false)
+        get() = pref.getBoolean(PREF_BYPASS_RISKY_PACKAGE_WARNING, true)
         set(value) = pref.edit { putBoolean(PREF_BYPASS_RISKY_PACKAGE_WARNING, value) }
 
     /**

@@ -83,6 +83,10 @@ lint/tmp/
 updates/
 translators.json
 
+# Signing keys (never commit)
+hma-release.jks
+key.jks
+
 .kotlin/
 xposed/
 

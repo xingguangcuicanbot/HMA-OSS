@@ -51,9 +51,11 @@ jobs:
           fi
 
       - name: Write key
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/future')
         run: |
-          echo officialBuild=true >> local.properties
+          if [ "$GITHUB_REF" == "refs/heads/master" ]; then
+            echo officialBuild=true >> local.properties
+          fi
           echo storePassword='${{ secrets.KEY_STORE_PASSWORD }}' >> local.properties
           echo keyAlias='${{ secrets.ALIAS }}' >> local.properties
           echo keyPassword='${{ secrets.ALIAS_KEY_PASSWORD }}' >> local.properties
